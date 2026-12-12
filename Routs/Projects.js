@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 let nextID = 1;
 let Projects = [];
+// Names and descriptions are shown with innerHTML, so drop < and > to keep visitors from injecting HTML.
+const clean = text => text === undefined ? undefined : String(text).replace(/[<>]/g, '').slice(0, 300);
 
 if(!fs.existsSync('Uploads')){
     fs.mkdirSync('Uploads');
@@ -16,7 +18,12 @@ const storage = multer.diskStorage({
     }
 });
 
-const upload = multer({storage:storage});
+// Public demo: accept only images up to 2 MB.
+const upload = multer({
+    storage:storage,
+    limits:{ fileSize: 2 * 1024 * 1024 },
+    fileFilter:(req,file,cb)=> cb(null, file.mimetype.startsWith('image/'))
+});
 //פה זה השליפה של כל פרויקטים אבל הוא שונה מהרגיל 
 //רציתי להראות כאן את התצוגת ממוצע של הכוכבים אז הכנסתי את זה 
 //לGET
@@ -27,15 +34,15 @@ router.get('/',(req,res)=>{
         let average = project.rating && project.rating.length 
         ? project.rating.reduce((a,b)=>a+b,0)/project.rating.length : 0;
         return {
-            ...project,average
+            ...project, average: Math.round(average * 10) / 10
         }
     })
     res.json(result)
 });
 router.post('/',upload.single('myProject'),(req,res)=>{
     let id = nextID++;
-    let name = req.body.name;
-    let description = req.body.description;
+    let name = clean(req.body.name);
+    let description = clean(req.body.description);
      if (name=="" || description=="") {
         return res.status(400).json({message: "Name and description are required"});
     }
@@ -52,7 +59,7 @@ router.delete('/:id',(req,res)=>{
     }
     let project = Projects[id];
     if(!project){
-        res.status(400).json({message:" not exist "});
+        return res.status(400).json({message:" not exist "});
     }
     Projects[id]=null;
     if(project.filename){
@@ -70,7 +77,7 @@ router.get('/:id',(req,res)=>{
     }
     let project = Projects[id];
     if(!project){
-        res.status(400).json({message : "not exist"});
+        return res.status(400).json({message : "not exist"});
     }
     res.status(200).json(project);
 });
@@ -84,7 +91,7 @@ router.patch('/:id',upload.single('myProject'),(req,res)=>{
 
     let project = Projects[id];
     if(!project){
-        res.status(400).json({message :"Not exist !"});
+        return res.status(400).json({message :"Not exist !"});
     };
     
     let OldFileName = project.filename;
@@ -95,8 +102,8 @@ router.patch('/:id',upload.single('myProject'),(req,res)=>{
         }
         project.filename = NewFileName;
     }
-    let name = req.body.name;
-    let description = req.body.description;
+    let name = clean(req.body.name);
+    let description = clean(req.body.description);
     if(name) project.name = name;
     if(description) project.description = description;
 
@@ -115,5 +122,18 @@ router.patch('/:id',upload.single('myProject'),(req,res)=>{
 });
 
 
+
+// Data lives in memory, so it resets whenever the server restarts (on Render's free plan, after it sleeps).
+// Start with a few sample projects so visitors don't land on an empty page.
+const samples = [
+    { name: 'EscapeRoom IoT Lock', description: 'Electronic escape room lock on ESP8266, controlled over Wi-Fi.', image: 'escape-room.svg', rating: [5, 4, 5] },
+    { name: '3 Worlds Journey', description: '2D browser game built from scratch with a tile map, collisions and enemies.', image: 'game.svg', rating: [5, 5, 4] },
+    { name: 'Smart Recycler', description: 'Robot arm with a camera that sorts waste, controlled from a phone app.', image: 'recycler.svg', rating: [5, 4] },
+];
+for (const sample of samples) {
+    fs.copyFileSync(path.join(__dirname, '..', 'samples', sample.image), path.join('Uploads', sample.image));
+    const id = nextID++;
+    Projects[id] = { id, name: sample.name, description: sample.description, filename: sample.image, rating: sample.rating, voters: [] };
+}
 
 module.exports = router;
