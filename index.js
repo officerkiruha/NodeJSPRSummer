@@ -3,6 +3,10 @@ const path = require('path');
 const app = express();
 const port = process.env.PORT || 4500; // Render sets PORT
 
+// Render sits in front of the app as a proxy: read the visitor's address from the
+// forwarded headers, not the proxy's own address (see the vote check in Routs/Projects.js).
+app.set('trust proxy', true);
+
 app.use(express.static(path.join(__dirname,'Public')));
 app.use('/Uploads', express.static(path.join(__dirname, 'Uploads')));
 app.use(express.json());

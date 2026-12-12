@@ -3,64 +3,137 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Project Details</title>
+    <title>Project details</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="Style.css">
 </head>
 <body>
-    <div id="project-container">
-        <h1 id="project-name"></h1>
-        <img id="project-image" src="" alt="" style="max-width:500px; width:100%;">
-        <p id="project-description"></p>
-        <div>
-            <label for="rating">Rating:</label>
-            <select id="rating">
-                <option value="1">1⭐</option>
-                <option value="2">2⭐⭐</option>
-                <option value="3">3⭐⭐⭐</option>
-                <option value="4">4⭐⭐⭐⭐</option>
-                <option value="5">5⭐⭐⭐⭐⭐</option>
-            </select>
-            <button onclick="submitRating()">Submit</button>
-        </div>
+    <div class="page narrow">
+        <a class="back-link" href="Projects.html">← All projects</a>
+
+        <article class="panel detail" id="detail" hidden>
+            <div class="detail-media" id="project-media"></div>
+            <h1 id="project-name"></h1>
+            <p class="detail-text" id="project-description"></p>
+            <div class="rating" id="project-rating"></div>
+
+            <div class="vote">
+                <h2>Rate this project</h2>
+                <div class="vote-stars" id="vote-stars" role="group" aria-label="Choose 1 to 5 stars"></div>
+            </div>
+        </article>
+
+        <p class="empty" id="not-found" hidden>This project doesn't exist anymore. <a href="Projects.html">Back to all projects</a></p>
     </div>
-    <div style="margin-top:20px;">
-    <button onclick="window.location.href='Projects.html'">Back</button>
-</div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script>
-        const urlParams = new URLSearchParams(window.location.search);
-        const projectId = urlParams.get('id');
+        const projectId = new URLSearchParams(window.location.search).get('id');
+
+        let toastTimer;
+        function showToast(text, isError = false) {
+            const toast = document.getElementById('toast');
+            toast.textContent = text;
+            toast.classList.toggle('error', isError);
+            toast.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
+        }
+
+        function starsElement(average) {
+            const wrap = document.createElement('span');
+            wrap.className = 'stars large';
+            wrap.setAttribute('aria-label', `${average} out of 5 stars`);
+            const gold = document.createElement('span');
+            gold.className = 'stars-gold';
+            gold.style.width = `${(average / 5) * 100}%`;
+            gold.textContent = '★★★★★';
+            const grey = document.createElement('span');
+            grey.className = 'stars-grey';
+            grey.textContent = '★★★★★';
+            wrap.append(grey, gold);
+            return wrap;
+        }
+
+        function showRating(project) {
+            const votes = project.rating ? project.rating.length : 0;
+            const average = votes ? Math.round((project.rating.reduce((a, b) => a + b, 0) / votes) * 10) / 10 : 0;
+            const count = document.createElement('span');
+            count.textContent = votes ? `${average} · ${votes} ${votes === 1 ? 'vote' : 'votes'}` : 'No votes yet';
+            document.getElementById('project-rating').replaceChildren(starsElement(average), count);
+        }
 
         async function loadProject() {
             try {
-                let resp = await fetch(`/projects/${projectId}`);
-                let project = await resp.json();
-                document.getElementById('project-name').innerText = project.name;
-                document.getElementById('project-description').innerText = project.description;
-                document.getElementById('project-image').src = project.filename ? `/Uploads/${project.filename}` : '/default-image.png';
-            } catch(err) {
-                alert('Error loading project');
+                const response = await fetch(`/projects/${encodeURIComponent(projectId)}`);
+                const project = await response.json();
+                if (!response.ok || !project || !project.id) {
+                    document.getElementById('not-found').hidden = false;
+                    return;
+                }
+                document.title = `${project.name} · Project Manager`;
+                document.getElementById('project-name').textContent = project.name;
+                document.getElementById('project-description').textContent = project.description;
+
+                const media = document.getElementById('project-media');
+                if (project.filename) {
+                    const img = document.createElement('img');
+                    img.src = `/Uploads/${encodeURIComponent(project.filename)}`;
+                    img.alt = project.name;
+                    media.replaceChildren(img);
+                } else {
+                    media.classList.add('placeholder');
+                    media.textContent = (project.name || '?').trim().charAt(0).toUpperCase();
+                }
+                showRating(project);
+                document.getElementById('detail').hidden = false;
+            } catch (err) {
+                showToast('Could not load the project. Try refreshing the page.', true);
             }
         }
 
-        async function submitRating() {
+        async function submitRating(stars) {
             try {
-                let rating = document.getElementById('rating').value;
-                let response= await fetch(`/projects/${projectId}`, {
+                const response = await fetch(`/projects/${encodeURIComponent(projectId)}`, {
                     method: 'PATCH',
-                    body: JSON.stringify({ rating: Number(rating) }),
-                    headers: { 'Content-Type': 'application/json' }
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ rating: stars }),
                 });
-                let result = await response.json();
-                if(!response.ok){
-                    alert(result.message);
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    const already = (result.message || '').includes('already');
+                    showToast(already ? "You've already rated this project." : 'Could not save your rating.', true);
                     return;
                 }
-                alert('Rating submitted!');
-            } catch(err) {
-                alert('Error submitting rating');
+                showToast(`Thanks! You gave ${stars} ${stars === 1 ? 'star' : 'stars'}.`);
+                loadProject();
+            } catch (err) {
+                showToast('Could not reach the server. Please try again.', true);
             }
         }
+
+        // Five star buttons: hovering lights up the stars up to that one, clicking sends the vote.
+        const voteStars = document.getElementById('vote-stars');
+        const starButtons = [1, 2, 3, 4, 5].map(n => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'vote-star';
+            b.textContent = '★';
+            b.setAttribute('aria-label', `${n} ${n === 1 ? 'star' : 'stars'}`);
+            b.addEventListener('mouseenter', () => light(n));
+            b.addEventListener('focus', () => light(n));
+            b.addEventListener('click', () => submitRating(n));
+            return b;
+        });
+        function light(n) {
+            starButtons.forEach((b, i) => b.classList.toggle('lit', i < n));
+        }
+        voteStars.addEventListener('mouseleave', () => light(0));
+        voteStars.append(...starButtons);
+
         loadProject();
     </script>
 </body>

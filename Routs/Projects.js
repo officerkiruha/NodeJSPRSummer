@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 let nextID = 1;
@@ -12,9 +13,23 @@ if(!fs.existsSync('Uploads')){
     fs.mkdirSync('Uploads');
 };
 
+// Picture types visitors may upload, and the file ending each one is saved with.
+// The ending lets the browser show the picture. SVG is left out on purpose:
+// an uploaded SVG can carry a script that would run on this site when opened.
+const IMAGE_TYPES = {
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/gif': '.gif',
+    'image/webp': '.webp',
+    'image/avif': '.avif'
+};
+
 const storage = multer.diskStorage({
     destination:(req,file,cb)=>{
         cb(null,'Uploads/');
+    },
+    filename:(req,file,cb)=>{
+        cb(null, crypto.randomBytes(16).toString('hex') + IMAGE_TYPES[file.mimetype]);
     }
 });
 
@@ -22,7 +37,7 @@ const storage = multer.diskStorage({
 const upload = multer({
     storage:storage,
     limits:{ fileSize: 2 * 1024 * 1024 },
-    fileFilter:(req,file,cb)=> cb(null, file.mimetype.startsWith('image/'))
+    fileFilter:(req,file,cb)=> cb(null, Object.hasOwn(IMAGE_TYPES, file.mimetype))
 });
 //פה זה השליפה של כל פרויקטים אבל הוא שונה מהרגיל 
 //רציתי להראות כאן את התצוגת ממוצע של הכוכבים אז הכנסתי את זה 
@@ -109,7 +124,10 @@ router.patch('/:id',upload.single('myProject'),(req,res)=>{
 
     if(req.body.rating) {
         if(!project.rating) project.rating = [];
-        let userIp = req.ip;
+        // One vote per visitor. On Render, Cloudflare sits in front of the app and sets
+        // CF-Connecting-IP to the visitor's real address, which a visitor can't fake.
+        // Without Cloudflare (running locally) use the address Express sees.
+        let userIp = req.get('cf-connecting-ip') || req.ip;
         if(project.voters.includes(userIp)){
             return res.status(400).json({message : "you already vote :-)"})
         }

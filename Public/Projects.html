@@ -3,153 +3,252 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
+    <title>Project Manager</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="Style.css">
 </head>
 <body>
-    <input id = "id" type="hidden">
-    <label for = "name"> Name : </label>
-    <input id = "name">
-    <br>
-    <label for="description"> Description : </label>
-    <input id="description">
-    <br>
-    <label for="myProject"> Project: </label>
-    <input id="myProject" type="file">
-    <br>
-    <button onclick="AddOrEdit()">AddOrEdit</button>
-    <hr>
-    <div id="main"></div>
+    <div class="page">
+        <header class="page-head">
+            <h1>Project Manager</h1>
+            <p class="subtitle">Add, rate and manage projects. Node.js, Express and file uploads.</p>
+            <div class="chips"><span>Node.js</span><span>Express</span><span>Multer</span></div>
+        </header>
+
+        <section class="panel" id="form-panel">
+            <h2 id="form-title">Add a project</h2>
+            <form id="project-form" novalidate>
+                <input id="id" type="hidden">
+                <label class="field">
+                    <span>Name</span>
+                    <input id="name" maxlength="300" placeholder="Smart Recycler">
+                </label>
+                <label class="field">
+                    <span>Description</span>
+                    <textarea id="description" rows="2" maxlength="300" placeholder="What does it do?"></textarea>
+                </label>
+                <label class="field file-field">
+                    <span>Image</span>
+                    <input id="myProject" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif">
+                    <span class="file-box" id="file-label">Choose an image</span>
+                    <small class="hint">PNG, JPG, GIF or WebP · up to 2 MB</small>
+                </label>
+                <div class="form-actions">
+                    <button type="submit" id="submit-btn" class="btn primary">Add project</button>
+                    <button type="button" id="cancel-btn" class="btn" hidden>Cancel</button>
+                </div>
+            </form>
+        </section>
+
+        <main id="main" class="grid" aria-live="polite"></main>
+        <p id="empty" class="empty" hidden>No projects yet. Add the first one above.</p>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
     <script>
+        const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+        // The same picture types the server accepts (Routs/Projects.js).
+        const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'];
+        const FILE_HINT = 'Choose an image';
+        const form = document.getElementById('project-form');
+        const idInput = document.getElementById('id');
+        const nameInput = document.getElementById('name');
+        const descriptionInput = document.getElementById('description');
+        const fileInput = document.getElementById('myProject');
+        const fileLabel = document.getElementById('file-label');
+        const submitBtn = document.getElementById('submit-btn');
+        const cancelBtn = document.getElementById('cancel-btn');
+        const formTitle = document.getElementById('form-title');
+
+        // Small message in the corner instead of alert() pop-ups.
+        let toastTimer;
+        function showToast(text, isError = false) {
+            const toast = document.getElementById('toast');
+            toast.textContent = text;
+            toast.classList.toggle('error', isError);
+            toast.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
+        }
+
+        // Grey stars with gold stars on top, cut to the average (4.5 shows four and a half).
+        function starsElement(average) {
+            const wrap = document.createElement('span');
+            wrap.className = 'stars';
+            wrap.setAttribute('aria-label', `${average} out of 5 stars`);
+            const gold = document.createElement('span');
+            gold.className = 'stars-gold';
+            gold.style.width = `${(average / 5) * 100}%`;
+            gold.textContent = '★★★★★';
+            const grey = document.createElement('span');
+            grey.className = 'stars-grey';
+            grey.textContent = '★★★★★';
+            wrap.append(grey, gold);
+            return wrap;
+        }
+
+        function button(text, className, onClick) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = `btn small ${className}`;
+            b.textContent = text;
+            b.addEventListener('click', onClick);
+            return b;
+        }
+
+        // Cards are built with textContent, so names and descriptions are never run as HTML.
+        function projectCard(project) {
+            const card = document.createElement('article');
+            card.className = 'card';
+
+            const media = document.createElement('div');
+            media.className = 'card-media';
+            if (project.filename) {
+                const img = document.createElement('img');
+                img.src = `/Uploads/${encodeURIComponent(project.filename)}`;
+                img.alt = project.name;
+                img.loading = 'lazy';
+                media.append(img);
+            } else {
+                media.classList.add('placeholder');
+                media.textContent = (project.name || '?').trim().charAt(0).toUpperCase();
+            }
+
+            const body = document.createElement('div');
+            body.className = 'card-body';
+            const title = document.createElement('h3');
+            title.textContent = project.name;
+            const text = document.createElement('p');
+            text.textContent = project.description;
+
+            const votes = project.rating ? project.rating.length : 0;
+            const rating = document.createElement('div');
+            rating.className = 'rating';
+            const count = document.createElement('span');
+            count.textContent = votes ? `${project.average} · ${votes} ${votes === 1 ? 'vote' : 'votes'}` : 'No votes yet';
+            rating.append(starsElement(project.average || 0), count);
+
+            const actions = document.createElement('div');
+            actions.className = 'card-actions';
+            actions.append(
+                button('View', 'primary', () => { window.location.href = `ShowProject.html?id=${project.id}`; }),
+                button('Edit', '', () => startEdit(project)),
+                button('Delete', 'danger', () => deleteProject(project)),
+            );
+
+            body.append(title, text, rating, actions);
+            card.append(media, body);
+            return card;
+        }
+
         async function getData() {
-            try{
-                let respone = await fetch('/projects');
-                let data = await respone.json();
-                createGrid(data);
-                console.log(data);
-            }
-            catch(err){
-                alert(err);
+            try {
+                const response = await fetch('/projects');
+                const projects = await response.json();
+                const main = document.getElementById('main');
+                main.replaceChildren(...projects.map(projectCard));
+                document.getElementById('empty').hidden = projects.length > 0;
+            } catch (err) {
+                showToast('Could not load the projects. Try refreshing the page.', true);
             }
         }
 
-        function createGrid(data){
-            let txt = "";
-            for(obj of data){
-                if(obj){
-                    let prjSrc = obj.filename ? `/Uploads/${obj.filename}` : 'defualt-image.png';
-                    txt+= `<div class  = "ProjCard">
-                        <div>
-                            <img src = "/Uploads/${obj.filename}"alt = "${obj.name}">
-                            <p>${obj.name}</p>
-                                <div>${obj.description}</div>
-                                </div>
-                                <div>
-                                    <div>Average Rating: ${obj.average} ⭐</div>
-                                <button onclick="DeleteProject(${obj.id})">Delete</button>
-                                <button onclick="gettingByid(${obj.id})">Edit</button>
-                                <button onclick="showProject(${obj.id})">Show Project</button>
-                                </div>
-                                </div>`
-                }
-            }
-            document.getElementById('main').innerHTML = txt;
+        function resetForm() {
+            form.reset();
+            idInput.value = '';
+            fileLabel.textContent = FILE_HINT;
+            formTitle.textContent = 'Add a project';
+            submitBtn.textContent = 'Add project';
+            cancelBtn.hidden = true;
         }
-        async function addProject() {
-            try{
-                let name = document.getElementById('name').value;
-                let description = document.getElementById('description').value;
-                let myProject = document.getElementById('myProject');
-                let preview = myProject.files.length > 0 ? myProject.files[0]: null;
 
-                let formData = new FormData();
-                formData.append('name',name);
-                formData.append('description',description);
-                if(preview){
-                    formData.append('myProject',preview);
-                }
-               let response = await fetch('/projects',{
-                    method: 'POST',
-                    body: formData
+        function startEdit(project) {
+            idInput.value = project.id;
+            nameInput.value = project.name;
+            descriptionInput.value = project.description;
+            formTitle.textContent = `Edit "${project.name}"`;
+            submitBtn.textContent = 'Save changes';
+            cancelBtn.hidden = false;
+            document.getElementById('form-panel').scrollIntoView({ behavior: 'smooth' });
+            nameInput.focus({ preventScroll: true });
+        }
+
+        // Check the image here first, so visitors get a clear message before uploading.
+        function imageProblem(file) {
+            if (!file) return null;
+            if (!IMAGE_TYPES.includes(file.type)) return 'Please choose a PNG, JPG, GIF or WebP image.';
+            if (file.size > MAX_IMAGE_BYTES) return 'The image must be 2 MB or smaller.';
+            return null;
+        }
+
+        async function saveProject(event) {
+            event.preventDefault();
+            const id = idInput.value;
+            const name = nameInput.value.trim();
+            const description = descriptionInput.value.trim();
+            const file = fileInput.files[0];
+
+            if (!id && (!name || !description)) {
+                showToast('Please write a name and a description.', true);
+                return;
+            }
+            const problem = imageProblem(file);
+            if (problem) {
+                showToast(problem, true);
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('name', name);
+            formData.append('description', description);
+            if (file) formData.append('myProject', file);
+
+            submitBtn.disabled = true;
+            try {
+                const response = await fetch(id ? `/projects/${id}` : '/projects', {
+                    method: id ? 'PATCH' : 'POST',
+                    body: formData,
                 });
-                if(!response.ok){
-                    alert("Error: "+"You need to write Name and Description and upload Project !!");
-                    alert("Error : "+err.message);
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    showToast(result.message || 'Something went wrong. Please try again.', true);
                     return;
                 }
-                let data = await response.json();
-                alert("Project added successfully!");
+                showToast(id ? 'Changes saved' : 'Project added');
+                resetForm();
                 getData();
-                clearInputs();
-            }
-            catch(err){
-                alert(err);
-            }
-        }
-        function clearInputs(){
-            document.getElementById('name').value="";
-            document.getElementById('description').value="";
-            document.getElementById('myProject').value="";
-        }
-        async function DeleteProject(id) {
-            try{
-                if(confirm('are you sure you want to delete is ?')){
-                    await fetch(`/projects/${id}`,{
-                        method : 'DELETE'
-                    })
-                }
-                getData();
-            }catch(err){
-                alert(err);
-            }
-        }
-        async function gettingByid(id) {
-            try{
-                let respone = await fetch(`/projects/${id}`);
-                let obj = await respone.json();
-                document.getElementById('id').value=obj.id;
-                document.getElementById('name').value=obj.name;
-             document.getElementById('description').value=obj.description;
-            }
-            catch(err){
-                alert(err);
-            }
-            
-        }
-        async function Edit(id) {
-            try{
-                let name = document.getElementById('name').value;
-                let description = document.getElementById('description').value;
-                let myProject = document.getElementById('myProject').files[0];
-                let formData = new FormData();
-                formData.append('name',name);
-                formData.append('description',description);
-                if(myProject){
-                    formData.append('myProject',myProject);
-                }
-                await fetch(`/projects/${id}`,{
-                    method: 'PATCH',
-                    body: formData
-                })
-                getData();
-                clearInputs();
-            }catch(err){
-                alert(err);
+            } catch (err) {
+                showToast('Could not reach the server. Please try again.', true);
+            } finally {
+                submitBtn.disabled = false;
             }
         }
 
-        function AddOrEdit(){
-            let id = document.getElementById('id').value;
-            if(id){
-                Edit(id);
-            }
-            else{
-                addProject();
+        async function deleteProject(project) {
+            if (!confirm(`Delete "${project.name}"?`)) return;
+            try {
+                const response = await fetch(`/projects/${project.id}`, { method: 'DELETE' });
+                if (!response.ok) {
+                    showToast('That project no longer exists.', true);
+                } else {
+                    showToast('Project deleted');
+                }
+                if (idInput.value === String(project.id)) resetForm();
+                getData();
+            } catch (err) {
+                showToast('Could not reach the server. Please try again.', true);
             }
         }
-         function showProject(id){
-         window.open(`ShowProject.html?id=${id}`, '_blank');
-        }
+
+        fileInput.addEventListener('change', () => {
+            const file = fileInput.files[0];
+            fileLabel.textContent = file ? file.name : FILE_HINT;
+        });
+        form.addEventListener('submit', saveProject);
+        cancelBtn.addEventListener('click', resetForm);
 
         getData();
     </script>
