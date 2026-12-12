@@ -110,7 +110,6 @@
                 const img = document.createElement('img');
                 img.src = `/Uploads/${encodeURIComponent(project.filename)}`;
                 img.alt = project.name;
-                img.loading = 'lazy';
                 media.append(img);
             } else {
                 media.classList.add('placeholder');
